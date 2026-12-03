@@ -1,4 +1,4 @@
-# API-kontrakt – fas 1 och 2
+# API-kontrakt – version 0.2.0
 
 Transport: MCP över stdio, en sessionshanterare per serverprocess. Alla
 verktyg returnerar strukturerad JSON. Dokument- och objekt-ID:n är opaka
@@ -7,12 +7,18 @@ strängar. Ett object_id gäller endast i sitt dokument och under dess livstid.
 | Verktyg | Argument | Resultat |
 | --- | --- | --- |
 | document_open | path | document_id, name, root |
+| document_open_snapshot | path | document_id, name, root, snapshot med ursprung/täckning/varningar |
+| document_events | document_id, offset=0, limit=50, max_bytes=262144, require_features=null | snapshot_id, source, pitch_basis, coverage, warnings, items, total, next_offset |
 | document_list | inga | lista av dokumentbeskrivningar |
 | document_close | document_id | closed: true |
 | object_get | document_id, object_id | id, type, properties, positions |
 | object_schema | document_id=null, object_id=null, type_name=null, kind=null, offset=0, limit=50, max_bytes=262144 | typkatalog eller typbeskrivning med items, total, next_offset |
 | object_children | document_id, object_id, offset=0, limit=50 | items, total, next_offset |
 | object_query | document_id, object_id=null, type_name=null, filters=null, offset=0, limit=50, select=null, max_bytes=262144 | items, total, next_offset |
+
+Se [Score Snapshot 0.1](score-snapshot.md) för absolut händelsevy, källreferenser,
+kontrollsumma, täckningskrav och begränsningar. `source_refs` kan tillkomma i
+object_get, object_children och object_query; befintliga fält behåller sin semantik.
 
 `root` är ett objekt-ID som kan användas direkt. Egenskaper som refererar till
 objekt kodas som `{"$ref": "obj-..."}`. Läs dem med object_get. Egenskapssamlingar
@@ -39,9 +45,12 @@ Measure, Voice, Note, Rest, Chord, GeneralNote, Stream, Clef och Spanner.
 Basklasser matchar underklasser. Ett okänt typnamn ger fel.
 
 `filters` är en JSON-mapp med AND-likhet. Tillåtna namn är nameWithOctave,
-quarterLength, number, partName, text, step, octave, type, ratioString,
+quarterLength, number, partName, text, type, ratioString,
 sharps, content. Egenskapen måste finnas direkt på objektets godkända läsyta;
-exempelvis används nameWithOctave för Note, medan step finns på Pitch.
+exempelvis används nameWithOctave för Note. `step` och `octave` avvisas nu
+uttryckligen som filter: Pitch är inte Stream-barn i söktraverseringen och
+de tidigare annonserade filtren gav missvisande tomma resultat. Egenskaperna
+kan fortfarande läsas via pitch-referensen och nästlad projektion.
 quarterLength accepterar ett tal eller en rationell mapp. Övriga värden är
 JSON-skalärer. Okända namn, privata attribut och attributsökvägar ger fel.
 

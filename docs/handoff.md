@@ -1,4 +1,47 @@
-# Handoff – 2026-10-29
+# Handoff – 2026-12-03
+
+## Nytt uppdrag: skrivskyddad MuseScore-integration
+
+Efter tidigare avslutade fas 1–2 har ägaren beställt utveckling enligt
+moderrepots `MUSIC21-PLAN.md`. Första begränsade läsintegrationen är nu
+implementerad i version 0.2.0 och installerad som fristående uv-verktyg i
+`~/.local/bin/music21-mcp`. Både Codex och Vibe har den registrerad som
+`music21`; de använder även musescore-mcp/plugin 1.3.0. Installerad Music21
+har verifierats över riktig MCP-stdio från tom katalog med både MusicXML
+och JSON-ögonblicksbild. Starta nya agentsessioner och starta om MuseScore
+före native-provet. Detta ersätter de historiska beskeden
+nedan om att inget implementationsuppdrag pågår; skrivande ingår fortfarande inte.
+
+- `document_open_snapshot(path)` validerar Score Snapshot 0.1, kontrollsumma,
+  referenser och tidsrelationer och bygger en separat music21-modell.
+- `document_events` ger absoluta rationella tider, samtliga ackordstoner,
+  text, käll-ID:n, objekthandtag, taktordning/etikett och delvis ursprungskontext.
+  Ursprung bevaras i en sidecar eftersom music21 inte har alla motsvarande fält.
+- `object_get`, `object_children` och `object_query` kan ha `source_refs`.
+  MusicXML-projektionen och dessa referenser skapas vid första `document_events`.
+- `require_features` kräver fullständig täckning. Läs pitch_basis och varningar.
+  Filens digest är ingen revisionskontroll mot ett öppet MuseScore-dokument.
+- De missvisande `step`/`octave`-filtren avvisas nu uttryckligen.
+- Kontraktet och schemat är vendorerade även i musescore-mcp 1.3.0.
+  Moderrepots kontrollskript verifierar identiska kopior och generisk fixture.
+
+Se [score-snapshot.md](score-snapshot.md) för exakt omfattning och provflöde.
+Verifiering: 58 tester passerade på både Python 3.12 och isolerad Python 3.14.
+Ruff, formateringskontroll och mypy passerade. Moderrepots prov med båda
+MCP-servrarna över stdio passerade och bekräftade oförändrat källpartitur
+i testmodellen. Distributionsbyggen finns; native-verifiering återstår.
+
+Det generiska MusicXML-partituret jämförs med JSON-fixturen. music21 kan
+platta ut en ensam röst vid PartStaff-uppdelning; röstreferenser från MusicXML
+har därför partial-täckning och implicita röster får ingen gissad källröst.
+Melismalängder från MusicXML är unknown. Native-exporten bevarar dessa fält,
+men keys/clefs/transposition och tryckta taktnummer överförs ännu inte där.
+
+Nästa steg: verifiera ny plugin i riktigt MuseScore, utöka täckningen och
+behåll avvisning av egenskaper som ännu inte stöds. Inga ändringsplaner,
+setters, export av bearbetat partitur eller godtyckliga metodanrop är införda.
+
+## Historisk handoff – 2026-10-29
 
 ## Status och avgränsning
 

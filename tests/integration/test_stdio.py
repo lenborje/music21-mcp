@@ -15,6 +15,8 @@ async def test_real_stdio_client():
             tools = await client.list_tools()
             assert {t.name for t in tools.tools} == {
                 "document_open",
+                "document_open_snapshot",
+                "document_events",
                 "document_list",
                 "document_close",
                 "object_get",

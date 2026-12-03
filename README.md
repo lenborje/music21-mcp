@@ -1,9 +1,17 @@
 # music21-mcp
 
 Skrivskyddad MCP-server över stdio för att läsa MusicXML och utforska music21:s
-objektmodell med stabila objektreferenser. Fas 1 och 2 är implementerade, inklusive
-självbeskrivande scheman och nästlad projektion. Redigering, export och metodanrop
-ingår inte.
+objektmodell med stabila objektreferenser. Version 0.2.0 kan även öppna
+Score Snapshot 0.1 från musescore-mcp och visa musikaliska förekomster med
+absolut rationell tid, ackordstoner och källreferenser. Självbeskrivande scheman
+och nästlad projektion finns kvar. Redigering, export och metodanrop ingår inte.
+
+Läs [snapshot-kontraktet och arbetsflödet](docs/score-snapshot.md). Använd
+`document_open` för `.musicxml`, `.xml` eller `.mxl`, och
+`document_open_snapshot` för en JSON-artefakt från MuseScore-MCP:ns
+`export_score_snapshot`. Fortsätt med `document_events` och kontrollera
+`pitch_basis`, `coverage` och `warnings` innan analys. Importerad MusicXML
+garanterar inte bevarade röstnummer eller melismalängder.
 
 Kräver Python 3.12 eller senare och [uv](https://docs.astral.sh/uv/).
 

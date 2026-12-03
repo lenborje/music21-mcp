@@ -2,12 +2,14 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile, is_zipfile
 
 from music21 import converter, stream
 
 from .registry import APIError, ObjectRegistry
+from .score_snapshot import MAX_BYTES, Snapshot, load_snapshot
 
 
 @dataclass
@@ -16,13 +18,24 @@ class Document:
     name: str
     id: str = field(default_factory=lambda: f"doc-{uuid4().hex}")
     registry: ObjectRegistry = field(default_factory=ObjectRegistry)
+    snapshot: Snapshot | None = None
+    source_refs: dict[int, list[dict[str, str]]] = field(default_factory=dict)
 
-    def summary(self) -> dict[str, str]:
-        return {
+    def summary(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
             "document_id": self.id,
             "name": self.name,
             "root": self.registry.register(self.root),
         }
+        if self.snapshot:
+            result["snapshot"] = {
+                "snapshot_id": self.snapshot.snapshot_id,
+                "source": self.snapshot.source.model_dump(),
+                "pitch_basis": self.snapshot.pitch_basis,
+                "coverage": self.snapshot.coverage.model_dump(),
+                "warnings": self.snapshot.warnings,
+            }
+        return result
 
 
 class SessionManager:
@@ -35,7 +48,7 @@ class SessionManager:
         except KeyError:
             raise APIError("unknown_document: Document is not open") from None
 
-    def open(self, path: str) -> dict[str, str]:
+    def open(self, path: str) -> dict[str, Any]:
         source = Path(path).expanduser()
         try:
             if source.suffix.lower() not in {".xml", ".musicxml", ".mxl"}:
@@ -59,7 +72,26 @@ class SessionManager:
         self._documents[document.id] = document
         return document.summary()
 
-    def list(self) -> list[dict[str, str]]:
+    def open_snapshot(self, path: str) -> dict[str, Any]:
+        from .snapshots import reconstruct
+
+        source = Path(path).expanduser()
+        try:
+            with source.open("rb") as handle:
+                data = handle.read(MAX_BYTES + 1)
+            snapshot = load_snapshot(data)
+            root, refs = reconstruct(snapshot)
+        except APIError:
+            raise
+        except OSError:
+            raise APIError("invalid_file: Cannot read local snapshot") from None
+        except Exception:
+            raise APIError("invalid_snapshot: Invalid, unsupported or damaged snapshot") from None
+        document = Document(root, source.name, snapshot=snapshot, source_refs=refs)
+        self._documents[document.id] = document
+        return document.summary()
+
+    def list(self) -> list[dict[str, Any]]:
         return [doc.summary() for doc in self._documents.values()]
 
     def close(self, document_id: str) -> dict[str, bool]:

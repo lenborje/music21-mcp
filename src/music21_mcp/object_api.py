@@ -3,7 +3,7 @@
 from fractions import Fraction
 from typing import Any
 
-from music21 import stream
+from music21 import chord, stream
 
 from .adapters.music21 import TYPES, properties, walk
 from .introspection import qualified
@@ -34,12 +34,15 @@ class ObjectAPI:
 
     @staticmethod
     def edge(doc: Document, parent: stream.Stream, child: object, offset: Any) -> dict[str, Any]:
-        return {
+        result: dict[str, Any] = {
             "id": doc.registry.register(child),
             "type": f"{type(child).__module__}.{type(child).__name__}",
             "parent": {"$ref": doc.registry.register(parent)},
             "offset": rational(offset),
         }
+        if id(child) in doc.source_refs:
+            result["source_refs"] = doc.source_refs[id(child)]
+        return result
 
     def get(self, document_id: str, object_id: str) -> dict[str, Any]:
         doc = self.sessions.get(document_id)
@@ -52,7 +55,7 @@ class ObjectAPI:
                 parents.add(id(parent))
                 if len(positions) < 100:
                     positions.append(self.edge(doc, parent, child, position))
-        return {
+        result: dict[str, Any] = {
             "id": object_id,
             "type": f"{type(obj).__module__}.{type(obj).__name__}",
             "properties": {
@@ -65,6 +68,80 @@ class ObjectAPI:
                 "truncated": len(parents) > 100,
             },
         }
+        if id(obj) in doc.source_refs:
+            result["source_refs"] = doc.source_refs[id(obj)]
+        return result
+
+    def events(
+        self,
+        document_id: str,
+        offset: int = 0,
+        limit: int = 50,
+        max_bytes: int = 262_144,
+        require_features: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Occurrence-specific absolute times and source IDs, not flattened object identity."""
+        page([], offset, limit)
+        validate_bytes(max_bytes)
+        doc = self.sessions.get(document_id)
+        if doc.snapshot is None:
+            from .snapshots import from_music21
+
+            doc.snapshot, doc.source_refs = from_music21(doc.root, doc.id)
+        snapshot = doc.snapshot
+        coverage = snapshot.coverage.model_dump()
+        for feature in require_features or []:
+            if feature not in coverage:
+                raise APIError("invalid_feature: Unknown snapshot feature")
+            if coverage[feature] != "complete":
+                raise APIError(f"insufficient_coverage: {feature} is {coverage[feature]}")
+        # Give event and individual tone handles without copying large property graphs.
+        handles: dict[str, str] = {}
+        for _, obj, _ in walk(doc.root):
+            for ref in doc.source_refs.get(id(obj), []):
+                if "tone_id" not in ref:
+                    handles[ref["event_id"]] = doc.registry.register(obj)
+            if isinstance(obj, chord.Chord):
+                for n in obj.notes:
+                    for ref in doc.source_refs.get(id(n), []):
+                        if "tone_id" in ref:
+                            handles[ref["tone_id"]] = doc.registry.register(n)
+        result: dict[str, Any] = {
+            "snapshot_id": snapshot.snapshot_id,
+            "source": snapshot.source.model_dump(),
+            "pitch_basis": snapshot.pitch_basis,
+            "coverage": coverage,
+            "warnings": snapshot.warnings,
+            "items": [],
+            "total": len(snapshot.events),
+            "next_offset": None,
+        }
+        items = result["items"]
+        used = json_size(result) + 32
+        if used > max_bytes:
+            raise APIError("result_too_large: Snapshot metadata exceeds max_bytes")
+        frames = {m.id: m for m in snapshot.measures}
+        staves = {s.id: s for s in snapshot.staves}
+        parts = {p.id: p for p in snapshot.parts}
+        for event in snapshot.events[offset : offset + limit]:
+            item = event.model_dump()
+            item["object_id"] = handles[event.id]
+            item["measure_ordinal"] = frames[event.measure_id].ordinal
+            item["measure_label"] = frames[event.measure_id].label
+            item["source_staff_index"] = staves[event.staff_id].source_index
+            item["part_name"] = parts[staves[event.staff_id].part_id].name
+            for tone in item["tones"]:
+                tone["object_id"] = handles.get(tone["id"], item["object_id"])
+            size = json_size(item) + 1
+            if used + size > max_bytes:
+                if not items:
+                    raise APIError("result_too_large: Event exceeds max_bytes")
+                break
+            items.append(item)
+            used += size
+        if offset + len(items) < len(snapshot.events):
+            result["next_offset"] = offset + len(items)
+        return result
 
     def schema(
         self,
@@ -147,8 +224,6 @@ class ObjectAPI:
             "number",
             "partName",
             "text",
-            "step",
-            "octave",
             "type",
             "ratioString",
             "sharps",

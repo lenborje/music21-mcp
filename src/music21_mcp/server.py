@@ -28,20 +28,62 @@ def safe(function: Callable[P, R]) -> Callable[P, R]:
 
 
 def create_server() -> FastMCP:
-    mcp = FastMCP("music21-mcp")
+    mcp = FastMCP(
+        "music21-mcp",
+        instructions=(
+            "Read-only musical inspection. Open local MusicXML with document_open, or a "
+            "score-snapshot artifact from musescore-mcp with document_open_snapshot. "
+            "Use document_events for absolute rational quarter-note positions, chord tones "
+            "and source references. Inspect pitch_basis, coverage and warnings before analysis; "
+            "require_features rejects incomplete coverage. Snapshot digests do not prove that "
+            "a live MuseScore score is unchanged. No editing or live-score synchronization exists."
+        ),
+    )
     sessions = SessionManager()
     objects = ObjectAPI(sessions)
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
     @mcp.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
     @safe
-    def document_open(path: str) -> dict[str, str]:
+    def document_open(path: str) -> dict[str, Any]:
         """Open an explicit local .musicxml/.xml/.mxl file; return document_id and root handle."""
         return sessions.open(path)
 
+    @mcp.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
+    @safe
+    def document_open_snapshot(path: str) -> dict[str, Any]:
+        """Open an explicit local Score Snapshot 0.1 JSON artifact (max 20 MiB).
+
+        Validates schema, references and checksum; builds a separate read model.
+        Returns snapshot identity, pitch basis, source digest, coverage and warnings.
+        Never changes the source file or the live MuseScore document.
+        """
+        return sessions.open_snapshot(path)
+
     @mcp.tool(annotations=read)
     @safe
-    def document_list() -> list[dict[str, str]]:
+    def document_events(
+        document_id: str,
+        offset: int = 0,
+        limit: int = 50,
+        max_bytes: int = 262_144,
+        require_features: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Page musical occurrences with absolute rational times, every chord tone and lyrics.
+
+        Works for imported snapshots and MusicXML; IDs belong to one snapshot.
+        Includes object_id for navigation and source_refs in object_get/query after
+        projection. require_features accepts coverage keys (e.g. ties, lyric_spans);
+        all requested features must be complete. Check pitch_basis and warnings:
+        MusicXML import fidelity is unknown. limit=1..100, max_bytes=1024..262144;
+        follow next_offset even for a short page. Unsupported grace/unpitched/
+        microtonal events fail explicitly. No original score is changed.
+        """
+        return objects.events(document_id, offset, limit, max_bytes, require_features)
+
+    @mcp.tool(annotations=read)
+    @safe
+    def document_list() -> list[dict[str, Any]]:
         """List documents held in memory by this server process."""
         return sessions.list()
 
@@ -117,7 +159,8 @@ def create_server() -> FastMCP:
         Metadata, TextExpression, MetronomeMark, Spanner. Subclasses match too.
         Use object_schema() for the full type catalog and readable properties.
         Filters are AND equality on nameWithOctave, quarterLength, number, partName,
-        text, step, octave, type, ratioString, sharps, content. Missing fields do not
+        text, type, ratioString, sharps, content. step/octave are rejected;
+        use nameWithOctave for notes. Missing fields do not
         match. quarterLength accepts a number or {numerator, denominator}.
         select optionally projects approved properties, e.g. ["quarterLength",
         "pitch.nameWithOctave", "lyrics.text", "pitches.midi"]. Dot paths expand
